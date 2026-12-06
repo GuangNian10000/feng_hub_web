@@ -50,11 +50,13 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.guangnian.core.network.LocalTcpProxyServer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,7 +107,23 @@ fun RobotWebPortalApp(
             endpoint = ip to port
         }
     } else {
-        val url = "http://${target.first}:${target.second}/"
+        val proxyServer = remember(target) {
+            LocalTcpProxyServer(target.first, target.second).also { it.start() }
+        }
+
+        DisposableEffect(proxyServer) {
+            onDispose {
+                proxyServer.stop()
+            }
+        }
+
+        val localPort = proxyServer.localPort
+        val url = if (localPort > 0) {
+            "http://127.0.0.1:$localPort/"
+        } else {
+            "http://${target.first}:${target.second}/"
+        }
+
         Column(modifier = Modifier.fillMaxSize().background(Color(0xFF080D18))) {
             if (showTopBar) {
                 Row(

@@ -171,6 +171,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isActiveWebOrigin(origin: Uri): Boolean {
+        val host = origin.host
+        if (host.equals("127.0.0.1", ignoreCase = true) || host.equals("localhost", ignoreCase = true)) {
+            return true
+        }
         val active = activeWebOrigin ?: return false
         return isSameOrigin(origin, active)
     }
