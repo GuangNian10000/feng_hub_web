@@ -90,7 +90,7 @@ fun RobotWebPortalApp(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageProgress by remember { mutableStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var showTopBar by remember { mutableStateOf(false) }
+    var showTopBar by remember { mutableStateOf(true) }
 
     BackHandler(enabled = endpoint != null) {
         val current = webView
