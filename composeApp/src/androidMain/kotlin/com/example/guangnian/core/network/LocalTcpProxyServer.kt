@@ -78,7 +78,7 @@ class LocalTcpProxyServer(
             trackSocket(targetSocket)
 
             val clientToTarget = scope.launch {
-                pipeStreams(clientSocket.getInputStream(), targetSocket.getOutputStream())
+                pipeClientToTarget(clientSocket.getInputStream(), targetSocket.getOutputStream())
             }
             val targetToClient = scope.launch {
                 pipeStreams(targetSocket.getInputStream(), clientSocket.getOutputStream())
@@ -93,6 +93,30 @@ class LocalTcpProxyServer(
             closeQuietly(targetSocket)
             untrackSocket(clientSocket)
             untrackSocket(targetSocket)
+        }
+    }
+
+    private fun pipeClientToTarget(input: InputStream, output: OutputStream) {
+        val buffer = ByteArray(8192)
+        val hostRegex = Regex("""(?i)Host:\s*(127\.0\.0\.1|localhost)(:\d+)?""")
+        val targetHostHeader = "Host: $targetIp:$targetPort"
+
+        try {
+            var read: Int
+            while (input.read(buffer).also { read = it } != -1) {
+                // 检查是否包含 HTTP 请求里的 Host Header，若存在则重写为远端机器人的真实 Host
+                val chunkString = String(buffer, 0, read, Charsets.UTF_8)
+                if (chunkString.contains("Host:", ignoreCase = true)) {
+                    val replacedString = hostRegex.replace(chunkString, targetHostHeader)
+                    val replacedBytes = replacedString.toByteArray(Charsets.UTF_8)
+                    output.write(replacedBytes)
+                } else {
+                    output.write(buffer, 0, read)
+                }
+                output.flush()
+            }
+        } catch (_: Exception) {
+            // Socket 已关闭或传输完成
         }
     }
 

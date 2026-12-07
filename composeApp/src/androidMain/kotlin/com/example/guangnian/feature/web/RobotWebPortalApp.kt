@@ -639,11 +639,15 @@ private fun createRobotWebView(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
     )
+    WebView.setWebContentsDebuggingEnabled(true)
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
+    @Suppress("DEPRECATION")
+    settings.databaseEnabled = true
+    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     settings.mediaPlaybackRequiresUserGesture = false
     settings.setSupportMultipleWindows(false)
-    settings.allowFileAccess = false
+    settings.allowFileAccess = true
     settings.allowContentAccess = true
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
