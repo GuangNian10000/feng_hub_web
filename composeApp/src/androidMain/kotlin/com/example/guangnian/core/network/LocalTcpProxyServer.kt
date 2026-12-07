@@ -42,8 +42,13 @@ class LocalTcpProxyServer(
             return localPort
         }
 
+        val preferredPort = 18000 + (targetPort % 10000)
         try {
-            val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+            val server = try {
+                ServerSocket(preferredPort, 50, InetAddress.getByName("127.0.0.1"))
+            } catch (_: Exception) {
+                ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+            }
             serverSocket = server
             localPort = server.localPort
             KLog.i(TAG, "LocalTcpProxyServer started at 127.0.0.1:$localPort -> $targetIp:$targetPort", null)
