@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 
@@ -24,16 +25,16 @@ class LocalTcpProxyServer(
     val targetIp: String,
     val targetPort: Int,
 ) {
+    private companion object {
+        private const val TAG = "LocalTcpProxyServer"
+    }
+
     private var serverSocket: ServerSocket? = null
     var localPort: Int = -1
         private set
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val activeSockets = mutableSetOf<Socket>()
-
-    private companion object {
-        private const val TAG = "LocalTcpProxyServer"
-    }
 
     @Synchronized
     fun start(): Int {
@@ -74,7 +75,13 @@ class LocalTcpProxyServer(
     private suspend fun handleConnection(clientSocket: Socket) {
         var targetSocket: Socket? = null
         try {
-            targetSocket = withContext(Dispatchers.IO) { Socket(targetIp, targetPort) }
+            clientSocket.tcpNoDelay = true
+            targetSocket = withContext(Dispatchers.IO) {
+                Socket().apply {
+                    tcpNoDelay = true
+                    connect(InetSocketAddress(targetIp, targetPort), 5000)
+                }
+            }
             trackSocket(targetSocket)
 
             val clientToTarget = scope.launch {
@@ -100,17 +107,26 @@ class LocalTcpProxyServer(
         val buffer = ByteArray(8192)
         val hostRegex = Regex("""(?i)Host:\s*(127\.0\.0\.1|localhost)(:\d+)?""")
         val targetHostHeader = "Host: $targetIp:$targetPort"
+        var isHeaderStage = true
 
         try {
             var read: Int
             while (input.read(buffer).also { read = it } != -1) {
-                // 检查是否包含 HTTP 请求里的 Host Header，若存在则重写为远端机器人的真实 Host
-                val chunkString = String(buffer, 0, read, Charsets.UTF_8)
-                if (chunkString.contains("Host:", ignoreCase = true)) {
-                    val replacedString = hostRegex.replace(chunkString, targetHostHeader)
-                    val replacedBytes = replacedString.toByteArray(Charsets.UTF_8)
-                    output.write(replacedBytes)
+                if (isHeaderStage) {
+                    // 使用 ISO_8859_1 保证字节 1:1 无损映射，绝不损坏非 UTF-8 二进制字节
+                    val chunkString = String(buffer, 0, read, Charsets.ISO_8859_1)
+                    if (chunkString.contains("Host:", ignoreCase = true)) {
+                        val replacedString = hostRegex.replace(chunkString, targetHostHeader)
+                        val replacedBytes = replacedString.toByteArray(Charsets.ISO_8859_1)
+                        output.write(replacedBytes)
+                    } else {
+                        output.write(buffer, 0, read)
+                    }
+                    if (chunkString.contains("\r\n\r\n") || chunkString.contains("\n\n")) {
+                        isHeaderStage = false
+                    }
                 } else {
+                    // Header 解析完毕后，后续数据走纯 byte 级无损最高速管道
                     output.write(buffer, 0, read)
                 }
                 output.flush()
