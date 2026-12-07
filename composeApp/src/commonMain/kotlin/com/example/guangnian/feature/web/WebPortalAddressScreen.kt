@@ -3,7 +3,9 @@ package com.example.guangnian.feature.web
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import com.example.guangnian.feature.update.AppUpdater
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,11 +101,23 @@ fun WebPortalAddressScreen(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "v1.0",
-                        color = Color(0xFF475569),
-                        fontSize = 11.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "v1.0.1",
+                            color = Color(0xFF475569),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "检查更新",
+                            color = Color(0xFF22D3E6),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { AppUpdater.checkUpdate() }.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(

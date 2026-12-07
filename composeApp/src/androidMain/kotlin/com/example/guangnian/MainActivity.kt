@@ -21,6 +21,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.guangnian.core.utils.VolumeKeyInterceptor
+import com.example.guangnian.feature.update.AppUpdater
 import com.example.guangnian.feature.web.RobotWebPortalApp
 
 class MainActivity : ComponentActivity() {
@@ -77,6 +78,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 初始化并检查在线更新
+        AppUpdater.init(this)
+        AppUpdater.checkUpdate()
 
         // 1. 设置内容区域延伸到系统窗口（全屏）
         WindowCompat.setDecorFitsSystemWindows(window, false)
