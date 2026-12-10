@@ -9,11 +9,13 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,6 +107,7 @@ fun RobotWebPortalApp(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageProgress by remember { mutableStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
+    var lastDiagnosticError by remember { mutableStateOf<String?>(null) }
     var showTopBar by remember(initialShowTopBar) { mutableStateOf(initialShowTopBar) }
 
     val updateShowTopBar: (Boolean) -> Unit = { visible ->
@@ -146,6 +150,7 @@ fun RobotWebPortalApp(
         }
 
         val context = LocalContext.current
+        val webViewVersionInfo = remember(context) { detectWebViewVersion(context) }
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, target) {
             val observer = LifecycleEventObserver { _, event ->
@@ -204,8 +209,9 @@ fun RobotWebPortalApp(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
                         .background(Color(0xFF111A2B))
+                        .statusBarsPadding()
+                        .height(48.dp)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -222,10 +228,12 @@ fun RobotWebPortalApp(
                     )
                     PortalButton("刷新", onClick = {
                         pageError = null
+                        lastDiagnosticError = null
                         webView?.reload()
                     })
                     PortalButton("换地址", onClick = {
                         pageError = null
+                        lastDiagnosticError = null
                         endpoint = null
                     })
                     PortalButton("隐藏顶栏", onClick = {
@@ -243,6 +251,7 @@ fun RobotWebPortalApp(
                                 context = viewContext,
                                 onProgress = { pageProgress = it },
                                 onMainFrameError = { pageError = it },
+                                onDiagnosticError = { lastDiagnosticError = it },
                                 onRenderProcessCrash = {
                                     pageError = null
                                     webViewEpoch += 1
@@ -260,6 +269,7 @@ fun RobotWebPortalApp(
                             webView = view
                             if (loadedPortalUrl != url) {
                                 loadedPortalUrl = url
+                                lastDiagnosticError = null
                                 view.loadUrl(url)
                             }
                         },
@@ -299,6 +309,7 @@ fun RobotWebPortalApp(
                             Text(message, color = Color(0xFF9BAAC0), fontSize = 12.sp)
                             PortalButton("重试", onClick = {
                                 pageError = null
+                                lastDiagnosticError = null
                                 webView?.loadUrl(url)
                             })
                         }
@@ -307,14 +318,18 @@ fun RobotWebPortalApp(
 
                 DraggableFloatingMenuButton(
                     urlText = "${target.first}:${target.second}",
+                    webViewVersionInfo = webViewVersionInfo,
+                    diagnosticError = lastDiagnosticError,
                     canGoBack = webView?.canGoBack() == true,
                     showTopBar = showTopBar,
                     onRefresh = {
                         pageError = null
+                        lastDiagnosticError = null
                         webView?.reload()
                     },
                     onChangeAddress = {
                         pageError = null
+                        lastDiagnosticError = null
                         endpoint = null
                     },
                     onGoBack = {
@@ -336,6 +351,8 @@ fun RobotWebPortalApp(
 @Composable
 private fun DraggableFloatingMenuButton(
     urlText: String,
+    webViewVersionInfo: String,
+    diagnosticError: String?,
     canGoBack: Boolean,
     showTopBar: Boolean,
     onRefresh: () -> Unit,
@@ -511,6 +528,8 @@ private fun DraggableFloatingMenuButton(
         if (showMenuDialog) {
             FloatingMenuDialog(
                 urlText = urlText,
+                webViewVersionInfo = webViewVersionInfo,
+                diagnosticError = diagnosticError,
                 canGoBack = canGoBack,
                 showTopBar = showTopBar,
                 onDismiss = {
@@ -529,6 +548,8 @@ private fun DraggableFloatingMenuButton(
 @Composable
 private fun FloatingMenuDialog(
     urlText: String,
+    webViewVersionInfo: String,
+    diagnosticError: String?,
     canGoBack: Boolean,
     showTopBar: Boolean,
     onDismiss: () -> Unit,
@@ -645,6 +666,29 @@ private fun FloatingMenuDialog(
                         onToggleTopBar()
                     }
                 )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0A1220))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "内核: $webViewVersionInfo",
+                        color = Color(0xFF7A8CA5),
+                        fontSize = 10.sp
+                    )
+                    if (!diagnosticError.isNullOrBlank()) {
+                        Text(
+                            text = "异常: $diagnosticError",
+                            color = Color(0xFFFBBF24),
+                            fontSize = 10.sp,
+                            maxLines = 3
+                        )
+                    }
+                }
             }
         }
     }
@@ -712,10 +756,21 @@ private fun PortalButton(label: String, onClick: () -> Unit) {
     }
 }
 
+private fun detectWebViewVersion(context: Context): String {
+    return try {
+        val ua = WebSettings.getDefaultUserAgent(context)
+        val match = Regex("""Chrome/([\d.]+)""").find(ua)
+        if (match != null) "Chromium ${match.groupValues[1]}" else "系统 WebView"
+    } catch (_: Exception) {
+        "系统 WebView"
+    }
+}
+
 private fun createRobotWebView(
     context: Context,
     onProgress: (Int) -> Unit,
     onMainFrameError: (String?) -> Unit,
+    onDiagnosticError: (String?) -> Unit,
     onRenderProcessCrash: () -> Unit,
     onChooseFiles: (WebChromeClient.FileChooserParams, android.webkit.ValueCallback<Array<Uri>>) -> Boolean,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
@@ -732,6 +787,9 @@ private fun createRobotWebView(
     @Suppress("DEPRECATION")
     settings.databaseEnabled = true
     settings.cacheMode = WebSettings.LOAD_DEFAULT
+    settings.useWideViewPort = true
+    settings.loadWithOverviewMode = true
+    settings.javaScriptCanOpenWindowsAutomatically = true
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     settings.mediaPlaybackRequiresUserGesture = false
     settings.setSupportMultipleWindows(false)
@@ -741,6 +799,7 @@ private fun createRobotWebView(
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
             onMainFrameError(null)
+            onDiagnosticError(null)
         }
 
         override fun onReceivedError(
@@ -749,8 +808,27 @@ private fun createRobotWebView(
             error: WebResourceError?
         ) {
             super.onReceivedError(view, request, error)
+            val desc = error?.description?.toString() ?: "连接失败"
             if (request?.isForMainFrame == true) {
                 onMainFrameError(error?.description?.toString() ?: "请检查机器人 IP、端口和网络连接")
+            } else {
+                val path = request?.url?.encodedPath ?: ""
+                onDiagnosticError("资源加载失败 $path: $desc")
+            }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: WebResourceResponse?
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            val code = errorResponse?.statusCode ?: 0
+            if (code >= 400) {
+                val path = request?.url?.encodedPath ?: ""
+                if (path.endsWith(".js") || path.endsWith(".wasm") || path.endsWith(".css") || path.startsWith("/api/")) {
+                    onDiagnosticError("HTTP $code: $path")
+                }
             }
         }
 
@@ -768,6 +846,14 @@ private fun createRobotWebView(
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             onProgress(newProgress)
+        }
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+            if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                val msg = consoleMessage.message()?.take(180) ?: "JS Error"
+                onDiagnosticError("JS: $msg")
+            }
+            return super.onConsoleMessage(consoleMessage)
         }
 
         override fun onShowFileChooser(
