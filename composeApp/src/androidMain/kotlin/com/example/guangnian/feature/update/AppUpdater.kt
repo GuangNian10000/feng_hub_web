@@ -2,6 +2,9 @@ package com.example.guangnian.feature.update
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import com.example.guangnian.feature.update.core.AppUpdateCoordinator
 import com.example.guangnian.feature.update.ui.AppUpdateDialog
 import java.io.File
@@ -11,6 +14,27 @@ actual object AppUpdater {
 
     fun init(activity: Activity) {
         this.activityContext = activity
+    }
+
+    actual fun getAppVersionName(): String {
+        val context = activityContext ?: return "1.0.0"
+        return try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        } catch (e: Exception) {
+            "1.0.0"
+        }
+    }
+
+    @Composable
+    actual fun rememberAppVersion(): String {
+        val context = LocalContext.current
+        return remember(context) {
+            try {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+            } catch (e: Exception) {
+                "1.0.0"
+            }
+        }
     }
 
     actual fun checkUpdate() {

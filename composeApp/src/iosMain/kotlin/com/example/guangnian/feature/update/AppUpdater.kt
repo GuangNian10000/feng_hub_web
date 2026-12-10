@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalForeignApi::class)
 package com.example.guangnian.feature.update
 
+import androidx.compose.runtime.Composable
 import kotlinx.cinterop.*
 import platform.Foundation.*
 import platform.UIKit.*
@@ -11,6 +12,14 @@ actual object AppUpdater {
     private const val PGYER_CHECK_API = "https://api.pgyer.com/apiv2/app/check"
     private const val API_KEY = "59b5cb2950f211ea6c5a08d445fe9496"
     private const val APP_KEY = "50a4e56d92d53dd0d2e98cd90fa36d12"
+
+    actual fun getAppVersionName(): String {
+        return (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
+            ?: "1.0.0"
+    }
+
+    @Composable
+    actual fun rememberAppVersion(): String = getAppVersionName()
 
     actual fun checkUpdate() {
         // iOS 平台更新功能占位/暂未开启

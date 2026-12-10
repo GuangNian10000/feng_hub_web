@@ -106,7 +106,7 @@ fun WebPortalAddressScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "v1.0.1",
+                            text = "v${AppUpdater.rememberAppVersion()}",
                             color = Color(0xFF475569),
                             fontSize = 11.sp
                         )

@@ -95,12 +95,14 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("robot_web_portal", MODE_PRIVATE)
         val initialIp = preferences.getString("ip", "192.168.123.164") ?: "192.168.123.164"
         val initialPort = preferences.getInt("port", 8080)
+        val initialShowTopBar = preferences.getBoolean("show_top_bar", true)
 
         setContent {
             MaterialTheme(colors = darkColors()) {
                 RobotWebPortalApp(
                     initialIp = initialIp,
                     initialPort = initialPort,
+                    initialShowTopBar = initialShowTopBar,
                     onConnect = { ip, port ->
                         val nextOrigin = Uri.parse("http://$ip:$port")
                         val permissionOrigin = pendingWebPermission?.origin
@@ -112,6 +114,11 @@ class MainActivity : ComponentActivity() {
                         preferences.edit()
                             .putString("ip", ip)
                             .putInt("port", port)
+                            .apply()
+                    },
+                    onToggleShowTopBar = { show ->
+                        preferences.edit()
+                            .putBoolean("show_top_bar", show)
                             .apply()
                     },
                     onChooseFiles = ::openFileChooser,

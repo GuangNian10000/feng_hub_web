@@ -1,13 +1,20 @@
 package com.example.guangnian.feature.web
 
-import android.graphics.Bitmap
-import android.net.Uri
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.os.Build
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -53,9 +60,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.guangnian.core.network.LocalTcpProxyServer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +76,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -79,7 +91,9 @@ import kotlin.math.roundToInt
 fun RobotWebPortalApp(
     initialIp: String,
     initialPort: Int,
+    initialShowTopBar: Boolean = true,
     onConnect: (ip: String, port: Int) -> Unit,
+    onToggleShowTopBar: ((Boolean) -> Unit)? = null,
     onChooseFiles: (WebChromeClient.FileChooserParams, android.webkit.ValueCallback<Array<Uri>>) -> Boolean,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
     onWebPermissionCancelled: (PermissionRequest) -> Unit,
@@ -90,7 +104,12 @@ fun RobotWebPortalApp(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageProgress by remember { mutableStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var showTopBar by remember { mutableStateOf(true) }
+    var showTopBar by remember(initialShowTopBar) { mutableStateOf(initialShowTopBar) }
+
+    val updateShowTopBar: (Boolean) -> Unit = { visible ->
+        showTopBar = visible
+        onToggleShowTopBar?.invoke(visible)
+    }
 
     BackHandler(enabled = endpoint != null) {
         val current = webView
@@ -110,6 +129,8 @@ fun RobotWebPortalApp(
         val proxyServer = remember(target) {
             LocalTcpProxyServer(target.first, target.second).also { it.start() }
         }
+        var webViewEpoch by remember(target) { mutableStateOf(0) }
+        var loadedPortalUrl by remember(target, webViewEpoch) { mutableStateOf<String?>(null) }
 
         DisposableEffect(proxyServer) {
             onDispose {
@@ -122,6 +143,60 @@ fun RobotWebPortalApp(
             "http://127.0.0.1:$localPort/"
         } else {
             "http://${target.first}:${target.second}/"
+        }
+
+        val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, target) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    webView?.let { view ->
+                        view.onResume()
+                        view.resumeTimers()
+                        view.evaluateJavascript(
+                            "try{window.dispatchEvent(new Event('online'));}catch(e){}",
+                            null
+                        )
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+
+        DisposableEffect(context, target) {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            var registered = false
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    webView?.post {
+                        webView?.evaluateJavascript(
+                            "try{window.dispatchEvent(new Event('online'));}catch(e){}",
+                            null
+                        )
+                    }
+                }
+            }
+            if (cm != null) {
+                try {
+                    val request = NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .build()
+                    cm.registerNetworkCallback(request, callback)
+                    registered = true
+                } catch (_: Exception) {
+                }
+            }
+            onDispose {
+                if (registered && cm != null) {
+                    try {
+                        cm.unregisterNetworkCallback(callback)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         }
 
         Column(modifier = Modifier.fillMaxSize().background(Color(0xFF080D18))) {
@@ -154,38 +229,48 @@ fun RobotWebPortalApp(
                         endpoint = null
                     })
                     PortalButton("隐藏顶栏", onClick = {
-                        showTopBar = false
+                        updateShowTopBar(false)
                     })
                 }
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { viewContext ->
-                        createRobotWebView(
-                            context = viewContext,
-                            onProgress = { pageProgress = it },
-                            onMainFrameError = { pageError = it },
-                            onChooseFiles = onChooseFiles,
-                            onWebPermissionRequest = onWebPermissionRequest,
-                            onWebPermissionCancelled = onWebPermissionCancelled,
-                        ).also {
-                            webView = it
-                            it.loadUrl(url)
-                        }
-                    },
-                    update = { view ->
-                        webView = view
-                        if (view.url != url) view.loadUrl(url)
-                    },
-                    onRelease = { released ->
-                        if (webView === released) webView = null
-                        released.stopLoading()
-                        released.webChromeClient = null
-                        released.destroy()
-                    },
-                )
+                key(target, webViewEpoch) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { viewContext ->
+                            createRobotWebView(
+                                context = viewContext,
+                                onProgress = { pageProgress = it },
+                                onMainFrameError = { pageError = it },
+                                onRenderProcessCrash = {
+                                    pageError = null
+                                    webViewEpoch += 1
+                                },
+                                onChooseFiles = onChooseFiles,
+                                onWebPermissionRequest = onWebPermissionRequest,
+                                onWebPermissionCancelled = onWebPermissionCancelled,
+                            ).also {
+                                webView = it
+                                loadedPortalUrl = url
+                                it.loadUrl(url)
+                            }
+                        },
+                        update = { view ->
+                            webView = view
+                            if (loadedPortalUrl != url) {
+                                loadedPortalUrl = url
+                                view.loadUrl(url)
+                            }
+                        },
+                        onRelease = { released ->
+                            if (webView === released) webView = null
+                            released.stopLoading()
+                            released.webChromeClient = null
+                            released.destroy()
+                        },
+                    )
+                }
 
                 if (pageProgress in 1..99) {
                     LinearProgressIndicator(
@@ -240,7 +325,7 @@ fun RobotWebPortalApp(
                         }
                     },
                     onToggleTopBar = {
-                        showTopBar = !showTopBar
+                        updateShowTopBar(!showTopBar)
                     }
                 )
             }
@@ -631,6 +716,7 @@ private fun createRobotWebView(
     context: Context,
     onProgress: (Int) -> Unit,
     onMainFrameError: (String?) -> Unit,
+    onRenderProcessCrash: () -> Unit,
     onChooseFiles: (WebChromeClient.FileChooserParams, android.webkit.ValueCallback<Array<Uri>>) -> Boolean,
     onWebPermissionRequest: (PermissionRequest) -> Unit,
     onWebPermissionCancelled: (PermissionRequest) -> Unit,
@@ -639,12 +725,14 @@ private fun createRobotWebView(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
     )
+    keepScreenOn = true
     WebView.setWebContentsDebuggingEnabled(true)
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     @Suppress("DEPRECATION")
     settings.databaseEnabled = true
-    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+    settings.cacheMode = WebSettings.LOAD_DEFAULT
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     settings.mediaPlaybackRequiresUserGesture = false
     settings.setSupportMultipleWindows(false)
     settings.allowFileAccess = true
@@ -664,6 +752,17 @@ private fun createRobotWebView(
             if (request?.isForMainFrame == true) {
                 onMainFrameError(error?.description?.toString() ?: "请检查机器人 IP、端口和网络连接")
             }
+        }
+
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                onRenderProcessCrash()
+                return true
+            }
+            return super.onRenderProcessGone(view, detail)
         }
     }
     webChromeClient = object : WebChromeClient() {
